@@ -45,7 +45,8 @@ export const deleteCafes = async (cafeName) => {
 }
 
 // To delete a specific cafe, run this script and pass the cafe name like this:
+// npm run delete:prod-cafe -- "The Natural Food Deli"
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    deleteCafes('').catch(console.error);
+    deleteCafes(process.argv[2]).catch(console.error);
 }
 
