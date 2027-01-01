@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
@@ -6,10 +7,14 @@ import userData from "./data/testUser.js";
 import { testCafeData } from "./data/testData.js";
 import { setupDatabase, initialiseSetup } from "./testSetup.js";
 import { avatarsDir } from "../src/middleware/avatar.upload.js";
+import User from "../src/models/user.model.js";
 
 
 const { userDataToImport, wellFormedUser, userNoEmail, userWrongTypeEmail, userShortPassword } = userData;
 
+const expectNoSecrets = (user) => {
+    expect(user).to.not.have.any.keys('password', 'resetPasswordToken', 'resetPasswordExpires');
+};
 
 
 describe("Testing Requests on User Collection", () => {
@@ -36,6 +41,7 @@ describe("Testing Requests on User Collection", () => {
             expect(res.body).to.be.an('object');
             expect(res.body).to.have.property('user');
             expect(res.body.user).to.have.property('email').that.equals(wellFormedUser.email);
+            expectNoSecrets(res.body.user);
             expect(res.body).to.have.property('token');
         });
 
@@ -89,6 +95,7 @@ describe("Testing Requests on User Collection", () => {
             expect(res.body).to.be.an('object');
             expect(res.body).to.have.property('user');
             expect(res.body.user).to.have.property('email').that.equals(email);
+            expectNoSecrets(res.body.user);
             expect(res.body).to.have.property('token');
         });
 
@@ -115,6 +122,77 @@ describe("Testing Requests on User Collection", () => {
             //Assert
             expect(res).to.have.status(400);
             expect(res.text).to.equal('Invalid email or password');
+        });
+    });
+
+    describe('Query operators and non-string values sent as credentials', () => {
+        const badEmails = [{ $gt: "" }, { $ne: null }, { $regex: ".*" }, [userDataToImport[0].email]];
+
+        badEmails.forEach((email) => {
+            it(`should reject a login with the email ${JSON.stringify(email)}`, async () => {
+                const res = await testServer
+                    .post('/user/login')
+                    .send({ email, password: "testPassword123" });
+
+                expect(res).to.have.status(400);
+                expect(res.text).to.equal('Invalid email or password');
+            });
+
+            it(`should reject registering with the email ${JSON.stringify(email)}`, async () => {
+                const res = await testServer
+                    .post('/user/register')
+                    .send({ email, password: "testPassword123" });
+
+                expect(res).to.have.status(400);
+            });
+        });
+
+        it('should not create a reset token when the forgot password email is an operator', async () => {
+            const res = await testServer
+                .post('/user/forgot-password')
+                .send({ email: { $gt: "" } });
+
+            expect(res).to.have.status(200);
+            expect(await User.countDocuments({ resetPasswordToken: { $exists: true } }).setOptions({ sanitizeFilter: false })).to.equal(0);
+        });
+
+        it('should block operators in queries that have no check of their own', async () => {
+            let error;
+            try {
+                await User.findOne({ email: { $gt: "" } });
+            } catch (err) {
+                error = err;
+            }
+            expect(error).to.have.property('name').that.equals('CastError');
+        });
+    });
+
+    describe('POST request to /user/reset-password/:token', () => {
+        const { _id, email } = userDataToImport[1];
+        const resetToken = 'test-reset-token';
+        const newPassword = 'resetPassword123';
+        const setResetToken = (expires) => User.updateOne({ _id }, {
+            resetPasswordToken: crypto.createHash('sha256').update(resetToken).digest('hex'),
+            resetPasswordExpires: expires,
+        });
+
+        it('should reject an expired token', async () => {
+            await setResetToken(Date.now() - 1000);
+            const res = await testServer.post(`/user/reset-password/${resetToken}`).send({ newPassword });
+            expect(res).to.have.status(400);
+        });
+
+        it('should change the password once, then reject the same token', async () => {
+            await setResetToken(Date.now() + 60000);
+
+            const res = await testServer.post(`/user/reset-password/${resetToken}`).send({ newPassword });
+            expect(res).to.have.status(200);
+
+            const loginRes = await testServer.post('/user/login').send({ email, password: newPassword });
+            expect(loginRes).to.have.status(201);
+
+            const reusedRes = await testServer.post(`/user/reset-password/${resetToken}`).send({ newPassword });
+            expect(reusedRes).to.have.status(400);
         });
     });
 
@@ -156,7 +234,7 @@ describe("Testing Requests on User Collection", () => {
             //Assert
             expect(res).to.have.status(200);
             expect(res.body).to.have.property('email').that.equals(email);
-            expect(res.body).to.have.property('password');
+            expectNoSecrets(res.body);
         });
 
         it('should return a 401 status code when a user with no token updates password', async () => {
@@ -292,7 +370,7 @@ describe("Testing Requests on User Collection", () => {
             //Assert
             expect(res).to.have.status(200);
             expect(res.body).to.have.property('email').that.equals(userDataToImport[0].email);
-            expect(res.body).to.have.property('password');
+            expectNoSecrets(res.body);
             expect(res.body).to.have.property('cafes').that.is.an('array').that.has.lengthOf(0);
             expect(res.body).to.have.property('reviews').that.is.an('array').that.has.lengthOf(0);
         });

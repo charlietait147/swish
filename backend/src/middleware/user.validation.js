@@ -2,6 +2,9 @@ import { check } from 'express-validator';
 
 export const userRegisterValidation = [
     check('email')
+        .isString()
+        .withMessage('Please provide a valid email address')
+        .bail()
         .isEmail()
         .withMessage('Please provide a valid email address'),
     check('password')

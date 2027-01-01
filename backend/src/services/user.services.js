@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import User from '../models/user.model.js';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
@@ -9,6 +10,10 @@ import { exchangeGoogleAuthCode } from "../../utils/google.js";
 
 export const registerUserService = async (email, password) => {
     try {
+        if (typeof email !== 'string' || typeof password !== 'string') {
+            throw new Error('Unable to create an account with these details');
+        }
+
         const user = await User.findOne({ email });
         if (user) {
             throw new Error('Unable to create an account with these details');
@@ -26,7 +31,11 @@ export const registerUserService = async (email, password) => {
 
 export const loginUserService = async (email, password) => {
     try {
-        const user = await User.findOne({ email });
+        if (typeof email !== 'string' || typeof password !== 'string') {
+            throw new Error('Invalid email or password');
+        }
+
+        const user = await User.findOne({ email }).select('+password');
         // Google-only accounts have no password to check against
         if (!user || !user.password) {
             throw new Error('Invalid email or password');
@@ -83,6 +92,10 @@ export const googleAuthService = async (code) => {
 
 export const forgotPasswordService = async (email) => {
     try {
+        if (typeof email !== 'string') {
+            throw new Error('Email must be a string');
+        }
+
         const user = await User.findOne({ email });
         if (!user) {
             throw new Error('A user with this email does not exist');
@@ -131,7 +144,7 @@ export const resetPasswordService = async(token, newPassword) => {
 
         const user = await User.findOne({
             resetPasswordToken: hashedToken,
-            resetPasswordExpires: { $gt: Date.now() }, // token still valid
+            resetPasswordExpires: mongoose.trusted({ $gt: Date.now() }), // token still valid
           });
 
           if (!user) {
