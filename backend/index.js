@@ -8,6 +8,8 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 
 import { registerUserRouter } from "./src/routes/userRoutes/registerUser.route.js";
+import { verifyEmailRouter } from "./src/routes/userRoutes/verifyEmail.route.js";
+import { resendVerificationRouter } from "./src/routes/userRoutes/resendVerification.route.js";
 import { loginUserRouter } from "./src/routes/userRoutes/loginUser.route.js";
 import { googleAuthRouter } from "./src/routes/userRoutes/googleAuth.route.js";
 import { updatePasswordRouter } from "./src/routes/userRoutes/updatePassword.route.js";
@@ -59,6 +61,8 @@ app.use('/public', express.static(path.join(__dirname, 'public'), { maxAge: '7d'
 connectDb();
 
 app.use("/user", registerUserRouter);
+app.use("/user", verifyEmailRouter);
+app.use("/user", resendVerificationRouter);
 app.use("/user", loginUserRouter);
 app.use("/user", googleAuthRouter);
 app.use('/user', forgotPasswordRouter);

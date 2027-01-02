@@ -4,6 +4,7 @@ import Cookies from "js-cookie";
 import { useState, useEffect } from "react";
 import { login } from "../../services/auth.service.jsx";
 import GoogleSignInButton from "./GoogleSignInButton.jsx";
+import ResendVerification from "./ResendVerification.jsx";
 import { useRouter } from "next/navigation";
 
 function LoginForm() {
@@ -11,6 +12,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState(null);
 
   const router = useRouter();
 
@@ -32,6 +34,7 @@ function LoginForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+    setUnverifiedEmail(null);
 
     try {
         const response = await login(email, password);
@@ -41,6 +44,7 @@ function LoginForm() {
         }, 2000); // 2 seconds delay
     } catch (error) {
         setError(error.message);
+        if (error.code === "EMAIL_NOT_VERIFIED") setUnverifiedEmail(email);
         setSuccess(false);
       }
   }
@@ -165,6 +169,7 @@ function LoginForm() {
           
         </div>
       )}
+      {unverifiedEmail && <ResendVerification email={unverifiedEmail} />}
     </form>
   );
 }

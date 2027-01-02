@@ -5,8 +5,29 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { avatarsDir } from '../middleware/avatar.upload.js';
-import { sendResetEmail } from "../../utils/email.js";
+import { sendResetEmail, sendVerificationEmail } from "../../utils/email.js";
 import { exchangeGoogleAuthCode } from "../../utils/google.js";
+
+const VERIFICATION_EXPIRY_MS = 24 * 60 * 60 * 1000; // the verification email says 24 hours
+const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
+
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
+// Only the hash is stored, so a leaked database can't be used to verify accounts
+const issueVerificationEmail = async (user) => {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    user.emailVerificationToken = hashToken(rawToken);
+    user.emailVerificationExpires = Date.now() + VERIFICATION_EXPIRY_MS;
+    await user.save();
+
+    await sendVerificationEmail(user.email, `${process.env.FRONTEND_URL}/verify-email/${rawToken}`);
+};
+
+const markEmailVerified = (user) => {
+    user.emailVerified = true;
+    user.emailVerificationToken = undefined;
+    user.emailVerificationExpires = undefined;
+};
 
 export const registerUserService = async (email, password) => {
     try {
@@ -22,11 +43,48 @@ export const registerUserService = async (email, password) => {
         const avatarUrl = "swish-logo.png";
     
         const newUser = new User({ email, password: hashedPassword, avatar: avatarUrl });
-        return await newUser.save();
+
+        try {
+            await issueVerificationEmail(newUser);
+        } catch (error) {
+            console.error('Sending verification email failed', error);
+            // Remove the account so the user can simply try registering again
+            await User.deleteOne({ _id: newUser._id });
+            throw new Error("We couldn't create your account. Please try again later.");
+        }
+        return newUser;
 
     } catch (error) {
         throw new Error(error.message);
     }
+}
+
+export const verifyEmailService = async (token) => {
+    const user = await User.findOne({
+        emailVerificationToken: hashToken(token),
+        emailVerificationExpires: mongoose.trusted({ $gt: Date.now() }),
+    });
+    if (!user) {
+        throw new Error('This verification link is invalid or has expired. Sign in to request a new one.');
+    }
+
+    markEmailVerified(user);
+    return await user.save();
+}
+
+export const resendVerificationService = async (email) => {
+    if (typeof email !== 'string') return;
+
+    const user = await User.findOne({ email }).select('+emailVerificationExpires');
+    if (!user || user.emailVerified) return;
+
+    // Stops the endpoint being used to flood someone's inbox
+    const lastSentAt = user.emailVerificationExpires
+        ? user.emailVerificationExpires.getTime() - VERIFICATION_EXPIRY_MS
+        : 0;
+    if (Date.now() - lastSentAt < VERIFICATION_RESEND_COOLDOWN_MS) return;
+
+    await issueVerificationEmail(user);
 }
 
 export const loginUserService = async (email, password) => {
@@ -53,12 +111,26 @@ export const loginUserService = async (email, password) => {
         if (!isPasswordValid) {
             throw new Error('Invalid email or password');
         }
+        // Checked after the password so it doesn't reveal which emails have accounts
+        if (!user.emailVerified) {
+            const error = new Error('Please verify your email address before signing in');
+            error.code = 'EMAIL_NOT_VERIFIED';
+            throw error;
+        }
         return user;
     }
     catch (error) {
-        throw new Error(error.message);
+        throw error; // rethrown as is to keep error.code
     }
 }
+
+// Google has confirmed the user owns this email. Whoever set a password before then
+// may not be the owner, so remove it. The owner can set a new one
+const verifyWithGoogle = (user) => {
+    if (user.emailVerified) return;
+    user.password = undefined;
+    markEmailVerified(user);
+};
 
 export const googleAuthService = async (code) => {
     try {
@@ -69,20 +141,22 @@ export const googleAuthService = async (code) => {
 
         const existingGoogleUser = await User.findOne({ googleId });
         if (existingGoogleUser) {
-            return existingGoogleUser;
+            verifyWithGoogle(existingGoogleUser);
+            return await existingGoogleUser.save();
         }
 
         // Link Google to an existing email/password account with the same verified email
         const existingEmailUser = await User.findOne({ email });
         if (existingEmailUser) {
             existingEmailUser.googleId = googleId;
+            verifyWithGoogle(existingEmailUser);
             if (!existingEmailUser.name && name) {
                 existingEmailUser.name = name;
             }
             return await existingEmailUser.save();
         }
 
-        const newUser = new User({ email, googleId, name, avatar: "swish-logo.png" });
+        const newUser = new User({ email, googleId, name, avatar: "swish-logo.png", emailVerified: true });
         return await newUser.save();
 
     } catch (error) {
@@ -156,6 +230,8 @@ export const resetPasswordService = async(token, newPassword) => {
 
           user.resetPasswordToken = undefined;
           user.resetPasswordExpires = undefined;
+          // The reset link was sent to this address, so using it proves ownership
+          markEmailVerified(user);
 
           await user.save();
 

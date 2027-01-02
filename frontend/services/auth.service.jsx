@@ -13,7 +13,6 @@ export const register = async (email, password) => {
     const data = await res.data;
 
     if (res.status === 201) {
-      Cookies.set("token", data.token, { expires: 1 }, { sameSite: "Strict" });
       return data;
     } else {
       throw new Error(data.message || ("Registration failed"));
@@ -38,7 +37,7 @@ export const login = async (email, password) => {
     const data = await res.data;
 
     if (res.status === 201) {
-      Cookies.set("token", data.token, { expires: 1 }, { sameSite: "Strict" });
+      Cookies.set("token", data.token, { expires: 1, sameSite: "Strict" });
       return data;
     } else {
       throw new Error(data.message || "Login failed");
@@ -46,9 +45,31 @@ export const login = async (email, password) => {
   } catch (error) {
     if (error.response && error.response.status === 400) {
       throw new Error(error.response.data)// Throw the specific error message
+    } else if (error.response?.data?.code === "EMAIL_NOT_VERIFIED") {
+      const notVerified = new Error(error.response.data.error);
+      notVerified.code = error.response.data.code;
+      throw notVerified;
     } else {
       throw new Error(error.message || "An error occurred during login");
     }
+  }
+};
+
+export const verifyEmail = async (token) => {
+  try {
+    const { data } = await axios.post(`${API_URL}/user/verify-email/${token}`);
+    return data;
+  } catch (error) {
+    throw new Error(error.response?.data?.error || "Email verification failed");
+  }
+};
+
+export const resendVerification = async (email) => {
+  try {
+    const { data } = await axios.post(`${API_URL}/user/resend-verification`, { email });
+    return data;
+  } catch (error) {
+    throw new Error("We couldn't send a new link. Please try again.");
   }
 };
 

@@ -1,4 +1,4 @@
-import { registerUserService, loginUserService, googleAuthService, forgotPasswordService, updatePasswordService, resetPasswordService, addCafeService, getCafesService, isCafeSavedService, getUserDataService, deleteSavedCafeService, updateAvatarService } from "../services/user.services.js";
+import { registerUserService, verifyEmailService, resendVerificationService, loginUserService, googleAuthService, forgotPasswordService, updatePasswordService, resetPasswordService, addCafeService, getCafesService, isCafeSavedService, getUserDataService, deleteSavedCafeService, updateAvatarService } from "../services/user.services.js";
 import { validationResult } from "express-validator";
 import jwt from "jsonwebtoken";
 
@@ -11,12 +11,32 @@ export const registerUserController = async (req, res) => {
     try {
         const { email, password } = req.body;
         const user = await registerUserService(email, password);
-        const token = jwt.sign({ email }, process.env.JWT_KEY, { expiresIn: '24h' });
-        res.status(201).json({ message: "User registered successfully", user, token });
+        // No token here: the user has to verify their email before they can sign in
+        res.status(201).json({ message: "User registered successfully", user });
     } catch (error) {
         res.status(400).send(error.message);
         console.error("Registration failed", error);
         }
+}
+
+export const verifyEmailController = async (req, res) => {
+    try {
+        await verifyEmailService(req.params.token);
+        res.status(200).json({ message: "Email verified successfully" });
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+        console.error("Email verification failed", error);
+    }
+}
+
+export const resendVerificationController = async (req, res) => {
+    try {
+        await resendVerificationService(req.body.email);
+    } catch (error) {
+        console.error("Resending verification email failed", error);
+    }
+    // Always the same response so it doesn't reveal which emails have accounts
+    res.status(200).json({ message: "If your account still needs verifying, we've sent you a new link." });
 }
 
 export const loginUserController = async (req, res) => {
@@ -26,6 +46,9 @@ export const loginUserController = async (req, res) => {
         const token = jwt.sign({ email }, process.env.JWT_KEY, { expiresIn: '24h' });
         res.status(201).json({ message: "User logged in successfully", user, token });
     } catch (error) {
+        if (error.code === 'EMAIL_NOT_VERIFIED') {
+            return res.status(403).json({ error: error.message, code: error.code });
+        }
         res.status(400).send(error.message);
         console.error("Login failed", error);
     }

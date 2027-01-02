@@ -5,6 +5,8 @@ const removeSecrets = (doc, ret) => {
     delete ret.password;
     delete ret.resetPasswordToken;
     delete ret.resetPasswordExpires;
+    delete ret.emailVerificationToken;
+    delete ret.emailVerificationExpires;
     return ret;
 };
 
@@ -17,6 +19,19 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: true,
         unique: true,
+    },
+    // Password logins are refused until the user has proved they own the email address
+    emailVerified: {
+        type: Boolean,
+        default: false,
+    },
+    emailVerificationToken: {
+        type: String,
+        select: false,
+    },
+    emailVerificationExpires: {
+        type: Date,
+        select: false,
     },
     // Accounts created with Google sign in have no password until the user sets one
     password: {

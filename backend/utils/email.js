@@ -26,16 +26,14 @@ const escapeHtml = (value) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
-export const sendResetEmail = async (to, resetUrl) => {
-    // Users don't have a name field, so address them by their email username
-    const name = to.split("@")[0];
-
+// Branded email with a single call-to-action button
+const sendActionEmail = async ({ to, subject, intro, ignoreNote, buttonText, url, expiryNote }) => {
     const transporter = createTransporter();
   
     const mailOptions = {
       from: `Swish Support <${process.env.EMAIL_USER}>`,
       to,
-      subject: "Reset your Swish password",
+      subject,
       html: `
         <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#e5e7eb; padding:40px 16px;">
           <tr>
@@ -74,21 +72,21 @@ export const sendResetEmail = async (to, resetUrl) => {
                       <!-- Text -->
                       <tr>
                         <td style="padding-top:15px; font-size:14px; color:#374151; text-align:center;">
-                          You requested a password reset. Click the button below.
+                          ${intro}
                         </td>
                       </tr>
                       <tr>
                         <td style="padding-top:10px; font-size:14px; color:#374151; text-align:center;">
-                          If you did not request a password reset, you can ignore this email.
+                          ${ignoreNote}
                         </td>
                       </tr>
 
                       <!-- Button -->
                       <tr>
                         <td align="center" style="padding-top:30px;">
-                          <a href="${resetUrl}"
+                          <a href="${url}"
                             style="background:#f97316; color:#ffffff; padding:12px 20px; text-decoration:none; border-radius:5px; font-size:14px; font-weight:bold; display:inline-block;">
-                            Reset Password
+                            ${buttonText}
                           </a>
                         </td>
                       </tr>
@@ -96,7 +94,7 @@ export const sendResetEmail = async (to, resetUrl) => {
                       <!-- Footer -->
                       <tr>
                         <td style="padding-top:20px; font-size:12px; color:#6b7280; text-align:center;">
-                          This link will expire in 1 hour.
+                          ${expiryNote}
                         </td>
                       </tr>
 
@@ -121,6 +119,26 @@ export const sendResetEmail = async (to, resetUrl) => {
   
     await transporter.sendMail(mailOptions);
   };
+
+export const sendResetEmail = (to, resetUrl) => sendActionEmail({
+    to,
+    subject: "Reset your Swish password",
+    intro: "You requested a password reset. Click the button below.",
+    ignoreNote: "If you did not request a password reset, you can ignore this email.",
+    buttonText: "Reset Password",
+    url: resetUrl,
+    expiryNote: "This link will expire in 1 hour.",
+});
+
+export const sendVerificationEmail = (to, verifyUrl) => sendActionEmail({
+    to,
+    subject: "Verify your Swish email address",
+    intro: "Thanks for joining Swish. Click the button below to verify your email address.",
+    ignoreNote: "If you did not create a Swish account, do not click the button. You can ignore this email.",
+    buttonText: "Verify Email",
+    url: verifyUrl,
+    expiryNote: "This link will expire in 24 hours.",
+});
 
 export const sendContactEmail = async ({ firstName, lastName, email, message }) => {
     const name = `${firstName} ${lastName}`;

@@ -88,6 +88,15 @@ describe("AuthServiceTests", () => {
     })
 
     describe("login service tests", () => {
+            it('should pass on the code when the email is not verified', async () => {
+                axios.post.mockRejectedValueOnce({
+                    response: { status: 403, data: { error: 'Please verify', code: 'EMAIL_NOT_VERIFIED' } },
+                });
+                await expect(login(user.email, user.password)).rejects.toMatchObject({
+                    message: 'Please verify', code: 'EMAIL_NOT_VERIFIED',
+                });
+            });
+
         it('7 - should actually make the POST request to the /login endpoint with the right data', async () => {
             // Arrange
             axios.post.mockResolvedValueOnce({ data: { token: 'fakeToken' }, status: 201 });

@@ -2,6 +2,9 @@ import { expect } from "chai";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import jwt from "jsonwebtoken";
+import nodemailer from "nodemailer";
+import sinon from "sinon";
 
 import userData from "./data/testUser.js";
 import { testCafeData } from "./data/testData.js";
@@ -13,7 +16,7 @@ import User from "../src/models/user.model.js";
 const { userDataToImport, wellFormedUser, userNoEmail, userWrongTypeEmail, userShortPassword } = userData;
 
 const expectNoSecrets = (user) => {
-    expect(user).to.not.have.any.keys('password', 'resetPasswordToken', 'resetPasswordExpires');
+    expect(user).to.not.have.any.keys('password', 'resetPasswordToken', 'resetPasswordExpires', 'emailVerificationToken', 'emailVerificationExpires');
 };
 
 
@@ -26,6 +29,18 @@ describe("Testing Requests on User Collection", () => {
 
     before(async () => {
         ({ userId, token } = await setupDatabase(userDataToImport, testCafeData, []));
+    });
+
+    let sendMailStub;
+
+    // Never send real emails from the tests
+    beforeEach(() => {
+        sendMailStub = sinon.stub().resolves();
+        sinon.stub(nodemailer, "createTransport").returns({ sendMail: sendMailStub });
+    });
+
+    afterEach(() => {
+        sinon.restore();
     });
 
     describe(`POST request to /user/register`, () => {
@@ -42,7 +57,7 @@ describe("Testing Requests on User Collection", () => {
             expect(res.body).to.have.property('user');
             expect(res.body.user).to.have.property('email').that.equals(wellFormedUser.email);
             expectNoSecrets(res.body.user);
-            expect(res.body).to.have.property('token');
+            expect(res.body).to.not.have.property('token');
         });
 
         it(`should return a 400 status code when a user with no email is sent`, async () => {
@@ -193,6 +208,128 @@ describe("Testing Requests on User Collection", () => {
 
             const reusedRes = await testServer.post(`/user/reset-password/${resetToken}`).send({ newPassword });
             expect(reusedRes).to.have.status(400);
+        });
+    });
+
+    describe('Email verification', () => {
+        const password = 'verifyPassword123';
+        const register = (email) => testServer.post('/user/register').send({ email, password });
+        const login = (email) => testServer.post('/user/login').send({ email, password });
+        const resend = (email) => testServer.post('/user/resend-verification').send({ email });
+        const verify = (token) => testServer.post(`/user/verify-email/${token}`);
+        const lastEmailedToken = () => sendMailStub.lastCall.args[0].html.match(/verify-email\/([a-f0-9]{64})"/)[1];
+
+        it('should only allow login once the emailed link is used, and only accept it once', async () => {
+            const email = 'verify1@gmail.com';
+            await register(email);
+            expect(sendMailStub.calledOnce).to.be.true;
+            expect(sendMailStub.lastCall.args[0].to).to.equal(email);
+            const token = lastEmailedToken();
+
+            const blocked = await login(email);
+            expect(blocked).to.have.status(403);
+            expect(blocked.body.code).to.equal('EMAIL_NOT_VERIFIED');
+            expect(blocked.body).to.not.have.property('token');
+
+            expect(await verify(token)).to.have.status(200);
+            expect(await login(email)).to.have.status(201);
+            expect(await verify(token)).to.have.status(400);
+        });
+
+        it('should not reveal that an account is unverified when the password is wrong', async () => {
+            await register('verify2@gmail.com');
+            const res = await testServer.post('/user/login').send({ email: 'verify2@gmail.com', password: 'wrongPassword1' });
+            expect(res).to.have.status(400);
+            expect(res.text).to.equal('Invalid email or password');
+        });
+
+        it('should reject unknown and expired links', async () => {
+            await register('verify3@gmail.com');
+            const token = lastEmailedToken();
+            await User.updateOne({ email: 'verify3@gmail.com' }, { emailVerificationExpires: Date.now() - 1000 });
+            expect(await verify(token)).to.have.status(400);
+            expect(await verify('unknown')).to.have.status(400);
+        });
+
+        it('should wait before resending, then replace the old link', async () => {
+            const email = 'verify4@gmail.com';
+            await register(email);
+            const oldToken = lastEmailedToken();
+
+            await resend(email);
+            expect(sendMailStub.callCount).to.equal(1);
+
+            // Pretend the first email was sent two minutes ago
+            await User.updateOne({ email }, { emailVerificationExpires: Date.now() + (24 * 60 - 2) * 60 * 1000 });
+            expect(await resend(email)).to.have.status(200);
+            expect(sendMailStub.callCount).to.equal(2);
+
+            const newToken = lastEmailedToken();
+            expect(await verify(oldToken)).to.have.status(400);
+            expect(await verify(newToken)).to.have.status(200);
+        });
+
+        it('should respond the same way, without emailing, for unknown and verified accounts', async () => {
+            const unknown = await resend('nobody@gmail.com');
+            const verified = await resend(userDataToImport[0].email);
+            expect(unknown).to.have.status(200);
+            expect(unknown.body).to.deep.equal(verified.body);
+            expect(sendMailStub.called).to.be.false;
+        });
+
+        it('should not keep the account when the verification email fails to send', async () => {
+            sendMailStub.rejects(new Error('SMTP down'));
+            expect(await register('verify5@gmail.com')).to.have.status(400);
+            expect(await User.findOne({ email: 'verify5@gmail.com' })).to.be.null;
+        });
+
+        it('should verify the account when a password reset is completed', async () => {
+            const email = 'verify6@gmail.com';
+            await register(email);
+            await testServer.post('/user/forgot-password').send({ email });
+            const token = sendMailStub.lastCall.args[0].html.match(/reset-password\/([a-f0-9]{64})"/)[1];
+            expect(await testServer.post(`/user/reset-password/${token}`).send({ newPassword: password })).to.have.status(200);
+            expect(await login(email)).to.have.status(201);
+        });
+
+        describe('when signing in with Google', () => {
+            // Signs a Google-style ID token with a test key and serves the matching public key
+            const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+            const googleLogin = (email, sub) => {
+                sinon.stub(process.env, 'GOOGLE_CLIENT_ID').value('test-client');
+                const id_token = jwt.sign({ email, email_verified: true, sub }, privateKey, {
+                    algorithm: 'RS256', keyid: 'test-key', audience: 'test-client', issuer: 'https://accounts.google.com',
+                });
+                sinon.stub(globalThis, 'fetch').callsFake(async (url) => ({
+                    ok: true,
+                    headers: new Headers({ 'cache-control': 'max-age=1' }),
+                    json: async () => String(url).includes('certs')
+                        ? { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'test-key' }] }
+                        : { id_token },
+                }));
+                return testServer.post('/user/google').send({ code: 'code' });
+            };
+
+            before(() => { process.env.GOOGLE_CLIENT_ID ??= ''; });
+
+            it('should remove the password of an unverified account', async () => {
+                const email = 'verify7@gmail.com';
+                await register(email);
+                expect(await googleLogin(email, 'google-7')).to.have.status(201);
+
+                const user = await User.findOne({ email }).select('+password');
+                expect(user.emailVerified).to.be.true;
+                expect(user.password).to.be.undefined;
+                expect(await login(email)).to.have.status(400);
+            });
+
+            it('should keep the password of a verified account', async () => {
+                const email = 'verify8@gmail.com';
+                await register(email);
+                await verify(lastEmailedToken());
+                expect(await googleLogin(email, 'google-8')).to.have.status(201);
+                expect(await login(email)).to.have.status(201);
+            });
         });
     });
 
