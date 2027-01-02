@@ -4,6 +4,7 @@ import nodemailer from "nodemailer";
 
 import { initialiseSetup } from "./testSetup.js";
 import { CONTACT_EMAIL } from "../utils/email.js";
+import { resetRateLimits } from "../src/middleware/rate.limit.js";
 
 describe("Testing Requests on /contact", () => {
 
@@ -19,6 +20,7 @@ describe("Testing Requests on /contact", () => {
     let sendMailStub;
 
     beforeEach(() => {
+        resetRateLimits();
         sendMailStub = sinon.stub().resolves();
         sinon.stub(nodemailer, "createTransport").returns({ sendMail: sendMailStub });
     });
@@ -83,6 +85,41 @@ describe("Testing Requests on /contact", () => {
                 .send(wellFormedMessage);
             //Assert
             expect(res).to.have.status(500);
+        });
+
+        it("should return a 429 status code and not send an email after 5 messages from one IP", async () => {
+            //Arrange
+            for (let i = 0; i < 5; i++) {
+                const sent = await testServer
+                    .post("/contact")
+                    .send({ ...wellFormedMessage, email: `jane${i}@example.com` });
+                expect(sent).to.have.status(200);
+            }
+            //Act
+            const res = await testServer
+                .post("/contact")
+                .send(wellFormedMessage);
+            //Assert
+            expect(res).to.have.status(429);
+            expect(res.body.code).to.equal("RATE_LIMITED");
+            expect(res).to.have.header("retry-after");
+            expect(sendMailStub.callCount).to.equal(5);
+        });
+
+        it("should not count messages that fail validation towards the limit", async () => {
+            //Arrange
+            for (let i = 0; i < 6; i++) {
+                const invalid = await testServer
+                    .post("/contact")
+                    .send({ ...wellFormedMessage, email: "not-an-email" });
+                expect(invalid).to.have.status(400);
+            }
+            //Act
+            const res = await testServer
+                .post("/contact")
+                .send(wellFormedMessage);
+            //Assert
+            expect(res).to.have.status(200);
         });
     });
 });
