@@ -51,4 +51,14 @@ const createEmailLimiter = () => [
 export const forgotPasswordLimiter = createEmailLimiter();
 export const resendVerificationLimiter = createEmailLimiter();
 
+// By IP only, as the sender can type any email address they like
+export const contactLimiter = createLimiter({
+    windowMs: 60 * MINUTE,
+    limit: 5,
+    message: { error: 'Too many messages. Please wait a while and try again.', code: 'RATE_LIMITED' },
+    // Mistakes in the form (400) don't count
+    skipFailedRequests: true,
+    requestWasSuccessful: (req, res) => res.statusCode !== 400,
+});
+
 export const resetRateLimits = () => stores.forEach((store) => store.resetAll());

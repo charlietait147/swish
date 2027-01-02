@@ -16,6 +16,8 @@ export const sendContactMessage = async ({ firstName, lastName, email, message }
       // Validation errors come back as an array of messages
       const data = error.response.data;
       throw new Error(Array.isArray(data) ? data.join(" ") : data);
+    } else if (error.response?.status === 429) {
+      throw new Error(error.response.data?.error || "Too many messages. Please try again later.");
     } else {
       throw new Error(
         error.response?.data || "Sorry, your message couldn't be sent. Please try again later."
