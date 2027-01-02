@@ -11,6 +11,7 @@ import { testCafeData } from "./data/testData.js";
 import { setupDatabase, initialiseSetup } from "./testSetup.js";
 import { avatarsDir } from "../src/middleware/avatar.upload.js";
 import User from "../src/models/user.model.js";
+import { resetRateLimits } from "../src/middleware/rate.limit.js";
 
 
 const { userDataToImport, wellFormedUser, userNoEmail, userWrongTypeEmail, userShortPassword } = userData;
@@ -35,6 +36,7 @@ describe("Testing Requests on User Collection", () => {
 
     // Never send real emails from the tests
     beforeEach(() => {
+        resetRateLimits();
         sendMailStub = sinon.stub().resolves();
         sinon.stub(nodemailer, "createTransport").returns({ sendMail: sendMailStub });
     });
@@ -208,6 +210,52 @@ describe("Testing Requests on User Collection", () => {
 
             const reusedRes = await testServer.post(`/user/reset-password/${resetToken}`).send({ newPassword });
             expect(reusedRes).to.have.status(400);
+        });
+    });
+
+    describe('Rate limiting', () => {
+        const { email } = userDataToImport[0];
+        const post = (route, body) => testServer.post(`/user/${route}`).send(body);
+        const repeat = async (times, request) => {
+            for (let i = 0; i < times; i++) {
+                expect(await request(i)).to.not.have.status(429);
+            }
+        };
+        const expectLimited = (res) => {
+            expect(res).to.have.status(429);
+            expect(res.body.code).to.equal('RATE_LIMITED');
+            expect(res).to.have.header('retry-after');
+        };
+
+        it('should block an account after 10 wrong passwords, without blocking other accounts', async () => {
+            await repeat(10, () => post('login', { email, password: 'wrongPassword1' }));
+            expectLimited(await post('login', { email, password: 'wrongPassword1' }));
+            expectLimited(await post('login', { email: ` ${email.toUpperCase()}`, password: 'wrongPassword1' }));
+            expect(await post('login', { email: userDataToImport[1].email, password: 'wrongPassword1' })).to.have.status(400);
+        });
+
+        it('should not count successful logins', async () => {
+            await User.updateOne({ email }, { password: userDataToImport[0].password });
+            await repeat(12, () => post('login', { email, password: 'testPassword123' }));
+        });
+
+        it('should block an IP after 50 failed logins across different accounts', async () => {
+            await repeat(50, (i) => post('login', { email: `nobody${i}@gmail.com`, password: 'wrongPassword1' }));
+            expectLimited(await post('login', { email: 'nobody50@gmail.com', password: 'wrongPassword1' }));
+        });
+
+        it('should limit registrations from one IP', async () => {
+            await repeat(20, () => post('register', { email: 'not-an-email', password: 'x' }));
+            expectLimited(await post('register', { email: 'not-an-email', password: 'x' }));
+        });
+
+        ['forgot-password', 'resend-verification'].forEach((route) => {
+            it(`should limit ${route} requests for one email, whether or not it has an account`, async () => {
+                for (const address of [email, 'nobody@gmail.com']) {
+                    await repeat(5, () => post(route, { email: address }));
+                    expectLimited(await post(route, { email: address }));
+                }
+            });
         });
     });
 

@@ -12,12 +12,18 @@ import PasswordForgotForm from "@/components/authentication/PasswordForgotForm.j
 export default function PasswordForgot() {
   const [success, setSuccess] = useState(false);
   const [email, setEmail] = useState("");
+  const [error, setError] = useState(null);
 
   const handleSubmit = async (email) => {
+    setError(null);
     try { 
       const response = await forgotPassword(email);
       setSuccess(true);
     } catch (error) {
+      if (error.code === "RATE_LIMITED") {
+        setError(error.message);
+        return;
+      }
       setSuccess(true);
     }
   
@@ -72,6 +78,11 @@ export default function PasswordForgot() {
          handleSubmit={handleSubmit}
          email={email}
          setEmail={setEmail} />
+        {error && (
+          <div role="alert" className="mt-6 border-t-4 border-red-300 bg-red-50 p-4 text-[15px] font-medium text-red-800">
+            {error}
+          </div>
+        )}
         <div className="flex justify-center mt-10">
           <a className="inline-flex items-center space-x-2 mr-1 cursor-pointer" href="/login" >
            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-5 text-orange-600 hover-orange-500 cursor-pointer">

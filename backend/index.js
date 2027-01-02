@@ -39,6 +39,14 @@ dotenv.config({
     path: `.env${process.env.NODE_ENV ? `.${process.env.NODE_ENV}` : ``}`,
 });
 
+// Rate limits go by IP address. Behind a host's proxy every request seems to come from the proxy,
+// so set TRUST_PROXY_HOPS to the number of proxies in front of the app. Leave it unset without one,
+// otherwise clients could fake their address
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS);
+if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) {
+    app.set('trust proxy', trustProxyHops);
+}
+
 const __filename = fileURLToPath(import.meta.url); 
 const __dirname = path.dirname(__filename); 
 

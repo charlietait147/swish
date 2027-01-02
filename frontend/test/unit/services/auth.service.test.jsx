@@ -1,5 +1,5 @@
 import axios from "axios";
-import { register, login, updatePassword } from "../../../services/auth.service.jsx";
+import { register, login, updatePassword, forgotPassword, resendVerification } from "../../../services/auth.service.jsx";
 import { user, shortUserPassword, userWithInvalidEmail, newPassword } from "../../data/testUserData.js";
 
 jest.mock("axios");
@@ -86,6 +86,17 @@ describe("AuthServiceTests", () => {
                 await expect(register(userWithInvalidEmail.email, userWithInvalidEmail.password)).rejects.toThrow(expectedErrorMessage);
             });
     })
+
+    it("should pass on the message when there are too many attempts", async () => {
+        for (const request of [register, login, forgotPassword, resendVerification]) {
+            axios.post.mockRejectedValueOnce({
+                response: { status: 429, data: { error: "Too many attempts", code: "RATE_LIMITED" } },
+            });
+            await expect(request(user.email, user.password)).rejects.toMatchObject({
+                message: "Too many attempts", code: "RATE_LIMITED",
+            });
+        }
+    });
 
     describe("login service tests", () => {
             it('should pass on the code when the email is not verified', async () => {

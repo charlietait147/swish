@@ -3,6 +3,15 @@ import Cookies from "js-cookie";
 
 const API_URL = process.env.NEXT_API_URL || "http://localhost:3000";
 
+// Passes on the backend's "too many attempts" message
+const throwIfRateLimited = (error) => {
+  if (error.response?.status === 429) {
+    const rateLimited = new Error(error.response.data?.error || "Too many attempts. Please try again later.");
+    rateLimited.code = "RATE_LIMITED";
+    throw rateLimited;
+  }
+};
+
 export const register = async (email, password) => {
   try {
     const res = await axios.post(`${API_URL}/user/register`, {
@@ -18,6 +27,7 @@ export const register = async (email, password) => {
       throw new Error(data.message || ("Registration failed"));
     }
   } catch (error) {
+    throwIfRateLimited(error);
     if (error.response && error.response.status === 400) {
      throw new Error(error.response.data)// Throw the specific error message
     }
@@ -43,6 +53,7 @@ export const login = async (email, password) => {
       throw new Error(data.message || "Login failed");
     }
   } catch (error) {
+    throwIfRateLimited(error);
     if (error.response && error.response.status === 400) {
       throw new Error(error.response.data)// Throw the specific error message
     } else if (error.response?.data?.code === "EMAIL_NOT_VERIFIED") {
@@ -69,6 +80,7 @@ export const resendVerification = async (email) => {
     const { data } = await axios.post(`${API_URL}/user/resend-verification`, { email });
     return data;
   } catch (error) {
+    throwIfRateLimited(error);
     throw new Error("We couldn't send a new link. Please try again.");
   }
 };
@@ -117,6 +129,9 @@ export const forgotPassword = async (email) => {
 
   const res = await axios.post(`${API_URL}/user/forgot-password`, {
     email
+  }).catch((error) => {
+    throwIfRateLimited(error);
+    throw error;
   });
 
   const data = await res.data;
