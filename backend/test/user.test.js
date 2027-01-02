@@ -236,6 +236,28 @@ describe("Testing Requests on User Collection", () => {
             expect(await verify(token)).to.have.status(400);
         });
 
+        it('should treat an email as the same account however it is capitalised', async () => {
+            const res = await register('Mixed.Case@Gmail.com');
+            expect(res).to.have.status(201);
+            expect(res.body.user.email).to.equal('mixed.case@gmail.com');
+            await verify(lastEmailedToken());
+
+            expect(await register('mixed.case@gmail.com')).to.have.status(400);
+            expect(await register('MIXED.CASE@GMAIL.COM')).to.have.status(400);
+
+            const loginRes = await login('MIXED.case@gmail.com');
+            expect(loginRes).to.have.status(201);
+
+            // The token has to work on protected routes too
+            const profile = await testServer.get('/user').set('Authorization', `Bearer ${loginRes.body.token}`);
+            expect(profile).to.have.status(200);
+            expect(profile.body.email).to.equal('mixed.case@gmail.com');
+
+            sendMailStub.resetHistory();
+            await testServer.post('/user/forgot-password').send({ email: 'Mixed.CASE@gmail.com' });
+            expect(sendMailStub.calledOnce).to.be.true;
+        });
+
         it('should not reveal that an account is unverified when the password is wrong', async () => {
             await register('verify2@gmail.com');
             const res = await testServer.post('/user/login').send({ email: 'verify2@gmail.com', password: 'wrongPassword1' });

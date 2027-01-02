@@ -4,7 +4,7 @@ const userData = {
     userDataToImport: [
         {
             _id: '60f1b6b5f3f9e4f4b8f3b3b1',
-            email: 'testUser@gmail.com',
+            email: 'testuser@gmail.com',
             password: bcrypt.hashSync('testPassword123', 10),
             emailVerified: true,
             reviews: [],
@@ -12,7 +12,7 @@ const userData = {
         },
         {
             _id: '60f1b6b5f3f9e4f4b8f3b3b2',
-            email: 'testUser2@gmail.com',
+            email: 'testuser2@gmail.com',
             password: bcrypt.hashSync('testPassword234', 10),
             emailVerified: true,
             reviews: [],
@@ -20,7 +20,7 @@ const userData = {
         }
     ],
     wellFormedUser: {
-        email: 'testUser3@gmail.com',
+        email: 'testuser3@gmail.com',
         password: 'testPassword123'
     },
     userNoEmail: {
@@ -31,7 +31,7 @@ const userData = {
         password: 'testPassword123'
     },
     userShortPassword: {
-        email: 'testUser4@gmail.com',
+        email: 'testuser4@gmail.com',
         password: 'test'
     },
 }

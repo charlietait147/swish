@@ -15,10 +15,13 @@ const userSchema = new mongoose.Schema({
         type: String,
         trim: true,
     },
+    // lowercase and trim also apply to queries, so lookups match however the email is typed
     email: {
         type: String,
         required: true,
         unique: true,
+        lowercase: true,
+        trim: true,
     },
     // Password logins are refused until the user has proved they own the email address
     emailVerified: {
