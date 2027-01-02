@@ -15,8 +15,7 @@ describe("Integration Tests: Auth Service", () => {
         const response = await register(user.email, user.password);
 
         // Assert
-        expect(response).toHaveProperty("token");
-        expect(response.token).toBeDefined();
+        expect(response).not.toHaveProperty("token");
         expect(response).toHaveProperty("user");
        
     });
@@ -34,19 +33,12 @@ describe("Integration Tests: Auth Service", () => {
         }
     });
 
-    it('3 - should make the POST request to the /login endpoint with the correct data', async () => {
+    it('3 - should refuse to log in before the email is verified', async () => {
         // Arrange
         const user = { email: "test@example.com", password: "Test1234" };
 
-        // Act
-        const response = await login(user.email, user.password);
-
-        // Assert
-        expect(response).toHaveProperty("token");
-        expect(response.token).toBeDefined();
-        expect(response).toHaveProperty("user");
-        expect(response.user.email).toBe(user.email);
-        expect(response.message).toBe("User logged in successfully");
+        // Act & Assert
+        await expect(login(user.email, user.password)).rejects.toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
     });
 
     it('4 - should handle email login error', async () => {

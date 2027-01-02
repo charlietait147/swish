@@ -2,10 +2,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Cookies from "js-cookie";
 import RegisterForm from "../../../components/authentication/RegisterForm.jsx";
-import { register } from "../../../services/auth.service.jsx";
+import { register, resendVerification } from "../../../services/auth.service.jsx";
 
 jest.mock("../../../services/auth.service", () => ({
     register: jest.fn(),
+    resendVerification: jest.fn(),
   }));
 
 const mockRouterPush = jest.fn();
@@ -59,12 +60,14 @@ jest.mock("js-cookie", () => ({
       
 
      describe("Form submission tests", () => {
-        it("should register the user with the right data and route to the home page", async () => {
+        it("should register the user with the right data and ask them to check their email", async () => {
             
             //Arrange
+            Cookies.get.mockReturnValue(null);
             const testEmail = "test@example.com";
             const testPassword = "Test1234";
 
+            resendVerification.mockResolvedValueOnce({ message: "New link sent" });
             register.mockResolvedValueOnce({ message: "Registered successfully" });
 
             render(<RegisterForm />);
@@ -83,9 +86,13 @@ jest.mock("js-cookie", () => ({
             //Assert
             await waitFor(() => {
                 expect(register).toHaveBeenCalledWith(testEmail, testPassword);
-                expect(screen.getByText(/Registered successfully./i)).toBeInTheDocument();
-                expect(mockRouterPush).toHaveBeenCalledWith("/");
+                expect(screen.getByText(testEmail)).toBeInTheDocument();
             });
+            expect(mockRouterPush).not.toHaveBeenCalled();
+
+            await userEvent.click(screen.getByRole("button", { name: /send a new link/i }));
+            expect(resendVerification).toHaveBeenCalledWith(testEmail);
+            expect(await screen.findByText("New link sent")).toBeInTheDocument();
         });  
         
         it("should display an error message if the registration fails due to a short password", async () => {

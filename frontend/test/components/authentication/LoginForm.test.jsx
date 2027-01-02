@@ -86,6 +86,19 @@ jest.mock("js-cookie", () => ({
                 });
             });
 
+            it("should offer a new link when the email isn't verified", async () => {
+                Cookies.get.mockReturnValue(null);
+                login.mockRejectedValueOnce(Object.assign(new Error("Please verify your email"), { code: "EMAIL_NOT_VERIFIED" }));
+
+                render(<LoginForm />);
+                await userEvent.type(screen.getByLabelText(/Email/i), "test@example.com");
+                await userEvent.type(screen.getByLabelText(/password/i), "Test1234");
+                await userEvent.click(screen.getByRole("button", { name: /Sign in/i }));
+
+                expect(await screen.findByText("Please verify your email")).toBeInTheDocument();
+                expect(screen.getByRole("button", { name: /send a new link/i })).toBeInTheDocument();
+            });
+
             it("should display an error message when the user submits an invalid email address", async () => {
                 Cookies.get.mockReturnValue(null);
                 //Arrange

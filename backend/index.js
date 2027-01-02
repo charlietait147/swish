@@ -8,6 +8,8 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 
 import { registerUserRouter } from "./src/routes/userRoutes/registerUser.route.js";
+import { verifyEmailRouter } from "./src/routes/userRoutes/verifyEmail.route.js";
+import { resendVerificationRouter } from "./src/routes/userRoutes/resendVerification.route.js";
 import { loginUserRouter } from "./src/routes/userRoutes/loginUser.route.js";
 import { googleAuthRouter } from "./src/routes/userRoutes/googleAuth.route.js";
 import { updatePasswordRouter } from "./src/routes/userRoutes/updatePassword.route.js";
@@ -37,6 +39,14 @@ dotenv.config({
     path: `.env${process.env.NODE_ENV ? `.${process.env.NODE_ENV}` : ``}`,
 });
 
+// Rate limits go by IP address. Behind a host's proxy every request seems to come from the proxy,
+// so set TRUST_PROXY_HOPS to the number of proxies in front of the app. Leave it unset without one,
+// otherwise clients could fake their address
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS);
+if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) {
+    app.set('trust proxy', trustProxyHops);
+}
+
 const __filename = fileURLToPath(import.meta.url); 
 const __dirname = path.dirname(__filename); 
 
@@ -59,6 +69,8 @@ app.use('/public', express.static(path.join(__dirname, 'public'), { maxAge: '7d'
 connectDb();
 
 app.use("/user", registerUserRouter);
+app.use("/user", verifyEmailRouter);
+app.use("/user", resendVerificationRouter);
 app.use("/user", loginUserRouter);
 app.use("/user", googleAuthRouter);
 app.use('/user', forgotPasswordRouter);

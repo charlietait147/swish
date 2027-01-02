@@ -4,6 +4,7 @@ import Cookies from "js-cookie";
 import { useState, useEffect } from "react";
 import { register } from "../../services/auth.service";
 import GoogleSignInButton from "./GoogleSignInButton.jsx";
+import ResendVerification from "./ResendVerification.jsx";
 import { useRouter } from "next/navigation";
 
 function RegisterForm() {
@@ -11,6 +12,7 @@ function RegisterForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState(null);
 
   const router = useRouter();
 
@@ -35,13 +37,8 @@ function RegisterForm() {
     setError(null);
 
     try {
-      const response = await register(email, password);
-      setSuccess(true);
-
-      setTimeout(() => {
-        router.push("/"); // Redirect to the homepage after a delay
-      }, 2000); // 2 seconds delay
-    
+      await register(email, password);
+      setRegisteredEmail(email); // They can sign in once they've used the emailed link
     } catch (error) {
       setError(error.message);
       setSuccess(false);
@@ -60,6 +57,18 @@ function RegisterForm() {
     setError(message);
     setSuccess(false);
   };
+
+  if (registeredEmail) {
+    return (
+      <div className="space-y-4">
+        <p role="status" className="text-center text-[15px] text-gray-900">
+          Nearly there! We&apos;ve sent a link to <strong>{registeredEmail}</strong>.
+          Use it to verify your email, then sign in.
+        </p>
+        <ResendVerification email={registeredEmail} />
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit}>

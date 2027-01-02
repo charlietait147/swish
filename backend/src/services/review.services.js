@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Review from '../models/review.model.js';
 import User from '../models/user.model.js';
 import Cafe from '../models/cafe.model.js';
@@ -31,7 +32,7 @@ export const addReviewService = async (cafeId, userId, reviewData) => {
         await User.updateOne({ _id: userId }, { $push: { reviews: newReview._id } });
         // The first review's name becomes the account name so later review forms can pre-fill it
         await User.updateOne(
-            { _id: userId, $or: [{ name: { $exists: false } }, { name: null }, { name: "" }] },
+            { _id: userId, $or: [{ name: mongoose.trusted({ $exists: false }) }, { name: null }, { name: "" }] },
             { $set: { name: newReview.name.trim() } }
         );
         await Cafe.updateOne({ _id: cafeId }, { $push: { reviews: newReview._id } });
